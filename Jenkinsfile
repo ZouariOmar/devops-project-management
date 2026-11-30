@@ -6,8 +6,9 @@
 //   CI pipeline of the project
 //
 // .DESCRIPTION
-//   Builds and tests the Spring Boot backend and the Angular frontend, then
-//   archives the backend JAR.
+//   Builds and tests the Spring Boot backend and the Angular frontend, archives
+//   the backend JAR, then builds both Docker images and pushes them to Docker
+//   Hub, tagged with the commit hash and `latest`.
 //
 // .USAGE
 //   Run by the Jenkins pipeline job.
@@ -16,10 +17,11 @@
 //   N/A
 //
 // .INPUTS
-//   Jenkins credential `mysql-credentials` and variable MYSQL_URL.
+//   Jenkins credentials `mysql-credentials` and `dockerhub-credentials`, and
+//   variable MYSQL_URL.
 //
 // .OUTPUTS
-//   Build status and the archived JAR.
+//   Build status, the archived JAR and two Docker Hub images.
 //
 // .NOTES
 //   Version       : 1.0
@@ -109,6 +111,62 @@ pipeline {
                     artifacts: 'project/backend/target/*.jar',
                     fingerprint: true
                 )
+            }
+        }
+
+        stage('Build Docker Images') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USERNAME',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        tag=$(git rev-parse --short HEAD)
+
+                        for app in backend frontend; do
+                            image="$DOCKERHUB_USERNAME/devops-$app"
+
+                            docker build --pull \
+                                -t "$image:$tag" \
+                                -t "$image:latest" \
+                                "project/$app"
+                        done
+                    '''
+                }
+            }
+        }
+
+        stage('Push Docker Images') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKERHUB_USERNAME',
+                        passwordVariable: 'DOCKERHUB_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        # Temporary login, removed even if a push fails
+                        DOCKER_CONFIG=$(mktemp -d)
+                        export DOCKER_CONFIG
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        echo "$DOCKERHUB_TOKEN" |
+                            docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+
+                        tag=$(git rev-parse --short HEAD)
+
+                        for app in backend frontend; do
+                            image="$DOCKERHUB_USERNAME/devops-$app"
+
+                            docker push "$image:$tag"
+                            docker push "$image:latest"
+                        done
+                    '''
+                }
             }
         }
     }

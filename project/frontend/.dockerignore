@@ -1,0 +1,4 @@
+# Only the Angular build and nginx config are needed
+*
+!dist/frontend/browser
+!nginx.conf
