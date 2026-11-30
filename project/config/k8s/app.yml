@@ -1,0 +1,163 @@
+# ==================================================================================
+# .FILE
+#   app.yml
+#
+# .SYNOPSIS
+#   Frontend and backend Deployments and Services
+#
+# .DESCRIPTION
+#   Applied by `k8s/deploy`, which substitutes DOCKERHUB_USERNAME and
+#   FRONTEND_PORT (the NodePort) with envsubst. Needs the `backend-db` Secret.
+#   The backend uses the MySQL Service of the `database` namespace.
+#
+# .USAGE
+#   N/A
+#
+# .PARAMETER
+#   N/A
+#
+# .INPUTS
+#   None.
+#
+# .OUTPUTS
+#   None.
+#
+# .NOTES
+#   Version       : 1.0
+#   Author        : @ZouariOmar (zouariomar20@gmail.com)
+#   Created       : 2026-11-30
+#   Changelog     : bf4a8de
+# ==================================================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  # nginx.conf forwards `/api/` to this name
+  name: backend
+  namespace: app
+spec:
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: app
+spec:
+  type: NodePort
+  selector:
+    app: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: ${FRONTEND_PORT}
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: app
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: backend
+
+  template:
+    metadata:
+      labels:
+        app: backend
+
+    spec:
+      containers:
+        - name: backend
+          image: docker.io/${DOCKERHUB_USERNAME}/devops-backend:latest
+          imagePullPolicy: Always
+
+          ports:
+            - name: http
+              containerPort: 8080
+
+          env:
+            - name: MYSQL_URL
+              valueFrom:
+                secretKeyRef:
+                  name: backend-db
+                  key: MYSQL_URL
+
+            - name: MYSQL_USER
+              valueFrom:
+                secretKeyRef:
+                  name: backend-db
+                  key: MYSQL_USER
+
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: backend-db
+                  key: MYSQL_PASSWORD
+
+          startupProbe:
+            tcpSocket:
+              port: http
+            failureThreshold: 30
+            periodSeconds: 5
+
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: app
+spec:
+  replicas: 1
+
+  selector:
+    matchLabels:
+      app: frontend
+
+  template:
+    metadata:
+      labels:
+        app: frontend
+
+    spec:
+      containers:
+        - name: frontend
+          image: docker.io/${DOCKERHUB_USERNAME}/devops-frontend:latest
+          imagePullPolicy: Always
+
+          ports:
+            - name: http
+              containerPort: 80
+
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 20

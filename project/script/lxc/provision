@@ -76,7 +76,9 @@ install_dependencies() {
     npm \
     jenkins \
     curl \
-    github-cli
+    github-cli \
+    docker \
+    docker-cli-buildx
 }
 
 # -----------------------------------------
@@ -139,6 +141,10 @@ prepare_jenkins() {
   # Pushed by `create`, consumed by `mysql-credentials.groovy`
   chown jenkins:jenkins "$JENKINS_HOME/mysql.credentials"
   chmod 600 "$JENKINS_HOME/mysql.credentials"
+
+  # Pushed by `create`, consumed by `dockerhub-credentials.groovy`
+  chown jenkins:jenkins "$JENKINS_HOME/dockerhub.credentials"
+  chmod 600 "$JENKINS_HOME/dockerhub.credentials"
 
   echo "Jenkins configuration completed."
 }
@@ -208,6 +214,42 @@ install_cloudflared() {
   cloudflared --version
 
   echo "Cloudflare Tunnel installed successfully."
+}
+
+# -----------------------------------------
+# .FUNCTION
+#   start_docker
+# .SYNOPSIS
+#   Enable Docker and let Jenkins use it
+# .USAGE
+#   start_docker
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-11-30
+# -----------------------------------------
+start_docker() {
+  echo "Starting Docker..."
+
+  # Add `jenkins` user to `docker` group
+  addgroup jenkins docker
+
+  rc-update add docker default
+  rc-service docker start
+
+  i=0
+  until docker info >/dev/null 2>&1; do
+    i=$((i + 1))
+
+    if [ "$i" -ge 30 ]; then
+      echo "Docker failed to start. See /var/log/docker.log."
+      exit 1
+    fi
+
+    sleep 2
+  done
+
+  echo "Docker started."
 }
 
 # -----------------------------------------
@@ -311,6 +353,7 @@ main() {
   prepare_jenkins
   install_jenkins_plugins
   install_cloudflared
+  start_docker
   start_jenkins
   wait_for_jenkins
   enable_publish_on_boot

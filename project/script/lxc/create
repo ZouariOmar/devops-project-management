@@ -8,7 +8,7 @@
 #
 # .DESCRIPTION
 #   Waits for MySQL, creates an Alpine container, pushes the Jenkins
-#   configuration with the MySQL URL and credentials, runs `provision` inside
+#   configuration with the MySQL and Docker Hub credentials, runs `provision` inside
 #   it and checks that Jenkins can reach MySQL.
 #   Asks before deleting a container with the same name.
 #   Run it from the repository root.
@@ -21,7 +21,8 @@
 #
 # .INPUTS
 #   Environment variables: CONTAINER_USER_PASSWORD, JENKINS_ADMIN_PASSWORD,
-#   MYSQL_USER, MYSQL_PASSWORD, MYSQL_DATABASE.
+#   MYSQL_USER, MYSQL_PASSWORD, MYSQL_DATABASE, DOCKERHUB_USERNAME,
+#   DOCKERHUB_TOKEN.
 #   Optional: GITHUB_TOKEN, GITHUB_REPOSITORY.
 #
 # .OUTPUTS
@@ -42,6 +43,8 @@ trap 'msg ERROR "Unexpected error at line $LINENO: $BASH_COMMAND"' ERR
 : "${MYSQL_USER:?Missing MySQL username}"
 : "${MYSQL_PASSWORD:?Missing MySQL user password}"
 : "${MYSQL_DATABASE:?Missing MySQL database}"
+: "${DOCKERHUB_USERNAME:?Missing Docker Hub username}"
+: "${DOCKERHUB_TOKEN:?Missing Docker Hub access token}"
 
 # --- Directories & Files ---
 LIB_DIR=project/script/lib
@@ -59,6 +62,10 @@ JENKINS_SECURITY_SCRIPT="$CONFIG_DIR/jenkins/init/security.groovy"
 JENKINS_MYSQL_NAME=01-mysql-credentials.groovy
 JENKINS_MYSQL_SCRIPT="$CONFIG_DIR/jenkins/init/mysql-credentials.groovy"
 JENKINS_MYSQL_SECRETS=/var/lib/jenkins/mysql.credentials
+
+JENKINS_DOCKERHUB_NAME=01-dockerhub-credentials.groovy
+JENKINS_DOCKERHUB_SCRIPT="$CONFIG_DIR/jenkins/init/dockerhub-credentials.groovy"
+JENKINS_DOCKERHUB_SECRETS=/var/lib/jenkins/dockerhub.credentials
 
 JENKINS_PROJECT_JOB_NAME=02-pipeline-job.groovy
 JENKINS_PROJECT_JOB="$CONFIG_DIR/jenkins/init/pipeline-job.groovy"
@@ -337,6 +344,16 @@ prepare_jenkins() {
   printf '%s\n%s\n%s\n' "$MYSQL_USER" "$MYSQL_PASSWORD" "$MYSQL_URL" |
     sudo lxc exec "$CONTAINER" -- \
       /bin/sh -c "umask 077 && cat >$JENKINS_MYSQL_SECRETS"
+
+  msg INFO "Pushing Jenkins Docker Hub initialization script..."
+  sudo lxc file push \
+    "$JENKINS_DOCKERHUB_SCRIPT" \
+    "$CONTAINER$init_dir/$JENKINS_DOCKERHUB_NAME"
+
+  msg INFO "Pushing Docker Hub credentials..."
+  printf '%s\n%s\n' "$DOCKERHUB_USERNAME" "$DOCKERHUB_TOKEN" |
+    sudo lxc exec "$CONTAINER" -- \
+      /bin/sh -c "umask 077 && cat >$JENKINS_DOCKERHUB_SECRETS"
 
   msg INFO "Pushing Jenkins project job initialization script..."
   sudo lxc file push \

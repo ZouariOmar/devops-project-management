@@ -34,6 +34,8 @@ config:
   image.serial: "20261117_0048"
   image.type: squashfs
   image.variant: default
+  # Required to run Docker inside the container
+  security.nesting: "true"
   security.privileged: "true"
   volatile.base_image: 644ae562d51d6a2cce5c2cc2d815b47dd1d9d1e46bc3fe444fa4f5c3b8c4d33c
   volatile.cloud-init.instance-id: 73a65f9f-b346-426f-b3fd-22f6b0ca2ef4

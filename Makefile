@@ -45,7 +45,7 @@ SCRIPT_DIR      := $(SRC_DIR)/script## Script directory
 CONTAINER       := $(PROJECT_NAME)## LXC container name
 CONTAINER_SHELL ?= /bin/sh## Shell available inside the container
 BACKUP_FILE     := $(SRC_DIR)/backup/$(CONTAINER).tar.gz## Container backup archive
-K8S_NAMESPACES  := monitoring database## Namespaces created by the project
+K8S_NAMESPACES  := monitoring database app## Namespaces created by the project
 
 # --- Commands ---
 KUBECTL := sudo k3s kubectl
@@ -58,7 +58,7 @@ container_state = sudo lxc list '^$(CONTAINER)$$' --format csv --columns s
 .PHONY: all build start stop restart status clean
 all: start
 
-build: k8s-start k8s-init lxc-init ## Build the project (first setup)
+build: k8s-start k8s-init lxc-init k8s-deploy ## Build and deploy the project (first setup)
 
 start: k8s-start lxc-start ## Start the project
 
@@ -130,10 +130,14 @@ lxc-clean: ## Delete the container and orphaned veth interfaces
 
 K8S_SERVICE_TARGETS := k8s-start k8s-stop k8s-restart k8s-enable k8s-disable
 
-.PHONY: $(K8S_SERVICE_TARGETS) k8s-init k8s-status k8s-services k8s-logs k8s-clean
+.PHONY: $(K8S_SERVICE_TARGETS) k8s-init k8s-deploy k8s-status k8s-services k8s-logs k8s-clean
 k8s-init: ## Deploy the monitoring and database workloads
 	@$(LOG_INFO) "Initializing the K8s workloads..."
 	$(SCRIPT_DIR)/k8s/setup
+
+k8s-deploy: ## Deploy or update the frontend and backend (waits for the images)
+	@$(LOG_INFO) "Deploying the application..."
+	$(SCRIPT_DIR)/k8s/deploy
 
 # One shared recipe: the part after `k8s-` is the systemctl action
 k8s-start:   ## Start the K3s service

@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# ==================================================================================
+# .FILE
+#   deploy
+#
+# .SYNOPSIS
+#   Deploy the frontend and backend
+#
+# .DESCRIPTION
+#   Deploys both applications in the `app` namespace from the Docker Hub images
+#   pushed by Jenkins, then restarts them to pull the newest `latest` tag.
+#   Waits up to 20 minutes for images that are not on Docker Hub yet; it does
+#   not wait for a running build to replace existing ones.
+#   Needs MySQL (`make k8s-init`). Run it from the repository root.
+#
+# .USAGE
+#   make k8s-deploy
+#
+# .PARAMETER
+#   N/A
+#
+# .INPUTS
+#   Environment variables: DOCKERHUB_USERNAME, FRONTEND_PORT, MYSQL_DATABASE,
+#   MYSQL_USER, MYSQL_PASSWORD.
+#
+# .OUTPUTS
+#   K8s resources and log messages.
+#
+# .NOTES
+#   Version       : 1.0
+#   Author        : @ZouariOmar (zouariomar20@gmail.com)
+#   Created       : 2026-11-30
+#   Changelog     : bf4a8de
+# ==================================================================================
+set -Eeuo pipefail
+trap 'msg ERROR "Unexpected error at line $LINENO: $BASH_COMMAND"' ERR
+
+# --- Required Variables ---
+: "${DOCKERHUB_USERNAME:?Missing Docker Hub username}"
+: "${FRONTEND_PORT:?Missing frontend port}"
+: "${MYSQL_DATABASE:?Missing MySQL database}"
+: "${MYSQL_USER:?Missing MySQL username}"
+: "${MYSQL_PASSWORD:?Missing MySQL user password}"
+
+# --- Directories & Files ---
+LIB_DIR=project/script/lib
+APP_K8S_FILE=project/config/k8s/app.yml
+
+# --- K8s Configuration ---
+K8S_APP_NAMESPACE=app
+K8S_DATABASE_NAMESPACE=database
+MYSQL_URL="jdbc:mysql://mysql.${K8S_DATABASE_NAMESPACE}.svc.cluster.local:3306/${MYSQL_DATABASE}"
+
+# -----------------------------------------
+# .FUNCTION
+#   kube
+# .SYNOPSIS
+#   Run kubectl on the K3s cluster
+# .USAGE
+#   kube <args...>
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-11-30
+# -----------------------------------------
+kube() {
+  sudo k3s kubectl "$@"
+}
+
+# -----------------------------------------
+# .FUNCTION
+#   wait_images
+# .SYNOPSIS
+#   Wait until both images are on Docker Hub
+# .DESCRIPTION
+#   On a first build, Jenkins may still be pushing them. Checks every 15
+#   seconds and gives up after 20 minutes. Needs public repositories.
+# .USAGE
+#   wait_images
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-11-30
+# -----------------------------------------
+wait_images() {
+  local name image url elapsed=0
+
+  for name in backend frontend; do
+    image="${DOCKERHUB_USERNAME}/devops-${name}"
+    url="https://hub.docker.com/v2/repositories/${image}/tags/latest"
+
+    msg INFO "Waiting for the image ${image}:latest..."
+
+    until curl -fsS --max-time 10 -o /dev/null "$url" 2>/dev/null; do
+      if ((elapsed >= 1200)); then
+        msg ERROR "${image}:latest is not on Docker Hub. Check the Jenkins build, then run 'make k8s-deploy'."
+        return 1
+      fi
+
+      sleep 15
+      ((elapsed += 15))
+    done
+
+    msg SUCCESS "Found ${image}:latest."
+  done
+}
+
+# -----------------------------------------
+# .FUNCTION
+#   deploy_app
+# .SYNOPSIS
+#   Apply the Secret and manifest, then wait for the pods
+# .USAGE
+#   deploy_app
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-11-30
+# -----------------------------------------
+deploy_app() {
+  if ! kube get statefulset mysql --namespace "${K8S_DATABASE_NAMESPACE}" >/dev/null; then
+    msg ERROR "MySQL StatefulSet not found. Run 'make k8s-init' first."
+    return 1
+  fi
+
+  msg INFO "Creating namespace ${K8S_APP_NAMESPACE}..."
+  kube create namespace "${K8S_APP_NAMESPACE}" --dry-run=client -o yaml |
+    kube apply -f -
+
+  # Sent through stdin so the password never appears in process arguments
+  msg INFO "Configuring the backend database Secret..."
+  printf 'MYSQL_URL=%s\nMYSQL_USER=%s\nMYSQL_PASSWORD=%s\n' \
+    "$MYSQL_URL" "$MYSQL_USER" "$MYSQL_PASSWORD" |
+    kube create secret generic backend-db \
+      --namespace "${K8S_APP_NAMESPACE}" \
+      --from-env-file=/dev/stdin \
+      --dry-run=client -o yaml |
+    kube apply -f -
+
+  msg INFO "Deploying the frontend and backend..."
+  export DOCKERHUB_USERNAME FRONTEND_PORT
+  # shellcheck disable=SC2016
+  envsubst '${DOCKERHUB_USERNAME} ${FRONTEND_PORT}' <"${APP_K8S_FILE}" |
+    kube apply -f -
+
+  # The `latest` tag does not change the manifest, so a restart pulls it
+  kube rollout restart deployment/backend deployment/frontend \
+    --namespace "${K8S_APP_NAMESPACE}"
+
+  local name
+  for name in backend frontend; do
+    kube rollout status "deployment/${name}" \
+      --namespace "${K8S_APP_NAMESPACE}" \
+      --timeout=5m
+  done
+
+  kube get pods,services --namespace "${K8S_APP_NAMESPACE}"
+}
+
+# -----------------------------------------
+# .FUNCTION
+#   main
+# .SYNOPSIS
+#   Run the application deployment
+# .USAGE
+#   main
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-11-30
+# -----------------------------------------
+main() {
+  check_requirements k3s envsubst curl
+  wait_images
+  deploy_app
+
+  msg SUCCESS "Application available on http://localhost:${FRONTEND_PORT}"
+}
+
+# ---------------------------------------------------------------------------
+# Bootstrap
+# ---------------------------------------------------------------------------
+if [[ -s "${LIB_DIR}/common" ]]; then
+  # shellcheck disable=SC1091
+  . "${LIB_DIR}/common"
+else
+  echo "[ERROR] Missing: ${LIB_DIR}/common" >&2
+  exit 1
+fi
+load_script "${LIB_DIR}/logger"
+load_script "${LIB_DIR}/requirement"
+
+main
