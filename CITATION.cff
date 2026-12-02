@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+title: "DevOps Project Management"
+message: "If you use this project, please cite it using the metadata below."
+type: software
+
+authors:
+  - family-names: "Zouari"
+    given-names: "Omar"
+  - family-names: "Rami"
+    given-names: "Alaa"
+
+repository-code: "https://github.com/ZouariOmar/devops-project-management"
+
+abstract: >
+  A project management application (Spring Boot, Angular, MySQL) with a local
+  DevOps chain: Jenkins, SonarQube, Docker Hub, K3s, Prometheus and Grafana.
+
+keywords:
+  - devops
+  - ci-cd
+  - jenkins
+  - kubernetes
+  - sonarqube
+  - spring-boot
+  - angular
+
+license: GPL-3.0-or-later
+version: "1.0.0"
