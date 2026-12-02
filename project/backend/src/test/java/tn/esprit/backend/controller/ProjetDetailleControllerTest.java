@@ -7,9 +7,13 @@ import tn.esprit.backend.dto.ProjetDetailleRequest;
 import tn.esprit.backend.entity.ProjetDetaille;
 import tn.esprit.backend.service.IProjetDetailleService;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class ProjetDetailleControllerTest {
 
@@ -42,5 +46,26 @@ class ProjetDetailleControllerTest {
         assertEquals("Jenkins", entity.getTechnologie());
         assertEquals(10.5, entity.getCoutProvisoire());
         assertEquals(LocalDate.of(2026, 12, 2), entity.getDateDebut());
+    }
+
+    @Test
+    void readAndDeleteDelegateToService() {
+        ProjetDetaille entity = new ProjetDetaille();
+        when(service.getProjetDetailleById(1L)).thenReturn(entity);
+        when(service.getAllProjetsDetailles()).thenReturn(List.of(entity));
+
+        assertSame(entity, controller.getProjetDetailleById(1L));
+        assertEquals(List.of(entity), controller.getAllProjetsDetailles());
+        controller.deleteProjetDetaille(1L);
+        verify(service).deleteProjetDetaille(1L);
+    }
+
+    @Test
+    void relationEndpointsDelegateToService() {
+        controller.getProjetDetaillesByProjet(3L);
+        controller.assignProjetDetailleToProjet(1L, 3L);
+
+        verify(service).getProjetDetaillesByProjet(3L);
+        verify(service).assignProjetDetailleToProjet(1L, 3L);
     }
 }

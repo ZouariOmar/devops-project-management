@@ -6,10 +6,14 @@ import tn.esprit.backend.dto.EquipeRequest;
 import tn.esprit.backend.entity.Equipe;
 import tn.esprit.backend.service.IEquipeService;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class EquipeControllerTest {
 
@@ -49,5 +53,28 @@ class EquipeControllerTest {
         ArgumentCaptor<Equipe> captor = ArgumentCaptor.forClass(Equipe.class);
         verify(service).addEquipe(captor.capture());
         assertNull(captor.getValue().getEntreprise());
+    }
+
+    @Test
+    void readAndDeleteDelegateToService() {
+        Equipe entity = new Equipe();
+        when(service.getEquipeById(1L)).thenReturn(entity);
+        when(service.getAllEquipes()).thenReturn(List.of(entity));
+
+        assertSame(entity, controller.getEquipeById(1L));
+        assertEquals(List.of(entity), controller.getAllEquipes());
+        controller.deleteEquipe(1L);
+        verify(service).deleteEquipe(1L);
+    }
+
+    @Test
+    void relationEndpointsDelegateToService() {
+        controller.getEquipesByEntreprise(2L);
+        controller.assignEquipeToEntreprise(1L, 2L);
+        controller.assignEquipeToProjet(1L, 3L);
+
+        verify(service).getEquipesByEntreprise(2L);
+        verify(service).assignEquipeToEntreprise(1L, 2L);
+        verify(service).assignEquipeToProjet(1L, 3L);
     }
 }

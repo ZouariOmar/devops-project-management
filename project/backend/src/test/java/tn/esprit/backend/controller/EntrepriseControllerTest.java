@@ -6,9 +6,13 @@ import tn.esprit.backend.dto.EntrepriseRequest;
 import tn.esprit.backend.entity.Entreprise;
 import tn.esprit.backend.service.IEntrepriseService;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class EntrepriseControllerTest {
 
@@ -37,5 +41,17 @@ class EntrepriseControllerTest {
         assertEquals(1L, entity.getId());
         assertEquals("Esprit", entity.getNom());
         assertEquals("Tunis", entity.getAdresse());
+    }
+
+    @Test
+    void readAndDeleteDelegateToService() {
+        Entreprise entity = new Entreprise();
+        when(service.getEntrepriseById(1L)).thenReturn(entity);
+        when(service.getAllEntreprises()).thenReturn(List.of(entity));
+
+        assertSame(entity, controller.getEntrepriseById(1L));
+        assertEquals(List.of(entity), controller.getAllEntreprises());
+        controller.deleteEntreprise(1L);
+        verify(service).deleteEntreprise(1L);
     }
 }
