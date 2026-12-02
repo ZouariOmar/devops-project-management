@@ -6,8 +6,8 @@
 //   CI pipeline of the project
 //
 // .DESCRIPTION
-//   Builds and tests the Spring Boot backend and the Angular frontend, archives
-//   the backend JAR, then builds both Docker images and pushes them to Docker
+//   Builds and tests the Spring Boot backend and the Angular frontend, checks
+//   both against the SonarQube quality gate, archives the backend JAR, then builds both Docker images and pushes them to Docker
 //   Hub, tagged with the commit hash and `latest`.
 //
 // .USAGE
@@ -17,8 +17,8 @@
 //   N/A
 //
 // .INPUTS
-//   Jenkins credentials `mysql-credentials` and `dockerhub-credentials`, and
-//   variable MYSQL_URL.
+//   Jenkins credentials `mysql-credentials` and `dockerhub-credentials` and
+//   `sonarqube-token`, and variables MYSQL_URL and SONAR_HOST_URL.
 //
 // .OUTPUTS
 //   Build status, the archived JAR and two Docker Hub images.
@@ -100,7 +100,42 @@ pipeline {
         stage('Test Frontend') {
             steps {
                 dir('project/frontend') {
-                    sh 'npm test -- --watch=false'
+                    sh 'npm test -- --watch=false --coverage --coverage-reporters=lcov'
+                }
+            }
+        }
+
+        // `sonar.qualitygate.wait` fails the build if the quality gate fails
+        stage('SonarQube Backend') {
+            steps {
+                dir('project/backend') {
+                    withCredentials([
+                        string(
+                            credentialsId: 'sonarqube-token',
+                            variable: 'SONAR_TOKEN'
+                        )
+                    ]) {
+                        sh '''
+                            ./mvnw org.sonarsource.scanner.maven:sonar-maven-plugin:sonar \
+                                -Dsonar.projectKey=devops-backend \
+                                -Dsonar.qualitygate.wait=true
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('SonarQube Frontend') {
+            steps {
+                dir('project/frontend') {
+                    withCredentials([
+                        string(
+                            credentialsId: 'sonarqube-token',
+                            variable: 'SONAR_TOKEN'
+                        )
+                    ]) {
+                        sh 'npx --yes @sonar/scan@4'
+                    }
                 }
             }
         }
