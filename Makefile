@@ -33,7 +33,8 @@
 include res/mk/colors.mk \
 	res/mk/settings.mk     \
 	res/mk/logging.mk      \
-  res/mk/k8s.mk          \
+	res/mk/lxc.mk          \
+	res/mk/k8s.mk          \
 	res/mk/versioning.mk   \
 	res/mk/envirement.mk   \
 	res/mk/fix.mk          \

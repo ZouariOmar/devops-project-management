@@ -5,7 +5,7 @@
 
 # --- Configuration ---
 K8S_DIR             := $(SCRIPT_DIR)/k8s## K8s directory
-K8S_NAMESPACES      := monitoring database app## Namespaces created by the project
+K8S_NAMESPACES      := monitoring database app sonarqube## Namespaces created by the project
 K8S_SERVICE_TARGETS := \
 	k8s-start \
 	k8s-stop \
@@ -37,7 +37,7 @@ $(K8S_SERVICE_TARGETS): k8s-%:
 	@$(LOG_INFO) "K3s service: $*..."
 	sudo systemctl $* k3s
 
-k8s-init: ## Deploy the monitoring and database workloads
+k8s-init: ## Deploy the monitoring, database and SonarQube workloads
 	@$(LOG_INFO) "Initializing the K8s workloads..."
 	$(K8S_DIR)/setup
 
