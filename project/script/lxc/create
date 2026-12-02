@@ -7,9 +7,9 @@
 #   Create the Jenkins LXC container
 #
 # .DESCRIPTION
-#   Waits for MySQL, creates an Alpine container, pushes the Jenkins
-#   configuration with the MySQL and Docker Hub credentials, runs `provision` inside
-#   it and checks that Jenkins can reach MySQL.
+#   Waits for MySQL and SonarQube, creates an Alpine container, pushes the Jenkins
+#   configuration with the MySQL, Docker Hub and SonarQube credentials, runs
+#   `provision` inside it and checks that Jenkins can reach MySQL.
 #   Asks before deleting a container with the same name.
 #   Run it from the repository root.
 #
@@ -22,7 +22,7 @@
 # .INPUTS
 #   Environment variables: CONTAINER_USER_PASSWORD, JENKINS_ADMIN_PASSWORD,
 #   MYSQL_USER, MYSQL_PASSWORD, MYSQL_DATABASE, DOCKERHUB_USERNAME,
-#   DOCKERHUB_TOKEN.
+#   DOCKERHUB_TOKEN, SONAR_ADMIN_PASSWORD, SONAR_PORT.
 #   Optional: GITHUB_TOKEN, GITHUB_REPOSITORY.
 #
 # .OUTPUTS
@@ -46,6 +46,9 @@ trap 'msg ERROR "Unexpected error at line $LINENO: $BASH_COMMAND"' ERR
 : "${DOCKERHUB_USERNAME:?Missing Docker Hub username}"
 : "${DOCKERHUB_TOKEN:?Missing Docker Hub access token}"
 
+: "${SONAR_ADMIN_PASSWORD:?Missing SonarQube administrator password}"
+: "${SONAR_PORT:?Missing SonarQube port}"
+
 # --- Directories & Files ---
 LIB_DIR=project/script/lib
 CONFIG_DIR=project/config
@@ -66,6 +69,10 @@ JENKINS_MYSQL_SECRETS=/var/lib/jenkins/mysql.credentials
 JENKINS_DOCKERHUB_NAME=01-dockerhub-credentials.groovy
 JENKINS_DOCKERHUB_SCRIPT="$CONFIG_DIR/jenkins/init/dockerhub-credentials.groovy"
 JENKINS_DOCKERHUB_SECRETS=/var/lib/jenkins/dockerhub.credentials
+
+JENKINS_SONAR_NAME=01-sonarqube-credentials.groovy
+JENKINS_SONAR_SCRIPT="$CONFIG_DIR/jenkins/init/sonarqube-credentials.groovy"
+JENKINS_SONAR_SECRETS=/var/lib/jenkins/sonarqube.credentials
 
 JENKINS_PROJECT_JOB_NAME=02-pipeline-job.groovy
 JENKINS_PROJECT_JOB="$CONFIG_DIR/jenkins/init/pipeline-job.groovy"
@@ -164,6 +171,43 @@ discover_mysql_url() {
 
   MYSQL_URL="jdbc:mysql://${MYSQL_BRIDGE_IP}:${MYSQL_NODE_PORT}/${MYSQL_DATABASE}"
   msg SUCCESS "MySQL URL for Jenkins: ${MYSQL_URL}"
+}
+
+# -----------------------------------------
+# .FUNCTION
+#   create_sonar_token
+# .SYNOPSIS
+#   Replace the Jenkins analysis token
+# .USAGE
+#   create_sonar_token
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-12-02
+# -----------------------------------------
+create_sonar_token() {
+  # The container reaches SonarQube through the LXD bridge, like MySQL
+  SONAR_URL="http://${MYSQL_BRIDGE_IP}:${SONAR_PORT}"
+  wait_sonarqube "$SONAR_URL"
+
+  msg INFO "Creating the SonarQube token for Jenkins..."
+
+  # A token is only shown once, so the previous one is revoked first
+  sonar_api "$SONAR_ADMIN_PASSWORD" -X POST "$SONAR_URL/api/user_tokens/revoke" \
+    --data-urlencode name=jenkins
+
+  SONAR_TOKEN=$(
+    sonar_api "$SONAR_ADMIN_PASSWORD" -X POST "$SONAR_URL/api/user_tokens/generate" \
+      --data-urlencode name=jenkins |
+      sed -n 's/.*"token":"\([^"]*\)".*/\1/p'
+  )
+
+  if [[ -z "$SONAR_TOKEN" ]]; then
+    msg ERROR "SonarQube did not return a token."
+    return 1
+  fi
+
+  msg SUCCESS "SonarQube token created."
 }
 
 # -----------------------------------------
@@ -355,6 +399,16 @@ prepare_jenkins() {
     sudo lxc exec "$CONTAINER" -- \
       /bin/sh -c "umask 077 && cat >$JENKINS_DOCKERHUB_SECRETS"
 
+  msg INFO "Pushing Jenkins SonarQube initialization script..."
+  sudo lxc file push \
+    "$JENKINS_SONAR_SCRIPT" \
+    "$CONTAINER$init_dir/$JENKINS_SONAR_NAME"
+
+  msg INFO "Pushing SonarQube credentials..."
+  printf '%s\n%s\n' "$SONAR_TOKEN" "$SONAR_URL" |
+    sudo lxc exec "$CONTAINER" -- \
+      /bin/sh -c "umask 077 && cat >$JENKINS_SONAR_SECRETS"
+
   msg INFO "Pushing Jenkins project job initialization script..."
   sudo lxc file push \
     "$JENKINS_PROJECT_JOB" \
@@ -471,6 +525,7 @@ main() {
   # Checked first, so a missing database never costs the existing container
   wait_mysql
   discover_mysql_url
+  create_sonar_token
 
   check_container
   configure_firewall
@@ -496,6 +551,7 @@ else
 fi
 load_script "${LIB_DIR}/logger"
 load_script "${LIB_DIR}/requirement"
+load_script "${LIB_DIR}/sonarqube"
 
 # Source: https://patorjk.com/software/taag/#p=display&f=ANSI+Shadow&t=devops-project-management%0ABy+Zouari+Omar&x=none&v=4&h=4&w=80&we=false
 cat <<'BANNER'

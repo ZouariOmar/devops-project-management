@@ -146,6 +146,10 @@ prepare_jenkins() {
   chown jenkins:jenkins "$JENKINS_HOME/dockerhub.credentials"
   chmod 600 "$JENKINS_HOME/dockerhub.credentials"
 
+  # Pushed by `create`, consumed by `sonarqube-credentials.groovy`
+  chown jenkins:jenkins "$JENKINS_HOME/sonarqube.credentials"
+  chmod 600 "$JENKINS_HOME/sonarqube.credentials"
+
   echo "Jenkins configuration completed."
 }
 
@@ -164,7 +168,7 @@ prepare_jenkins() {
 install_jenkins_plugins() {
   echo "Installing Jenkins Plugin Installation Manager..."
 
-  curl -fsSL "$JENKINS_PLUGIN_MANAGER_URL" \
+  curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "$JENKINS_PLUGIN_MANAGER_URL" \
     -o "$JENKINS_PLUGIN_MANAGER"
 
   if [ ! -f "$JENKINS_WAR" ]; then
@@ -207,7 +211,7 @@ install_cloudflared() {
   echo "Installing Cloudflare Tunnel..."
   ARCH=amd64
 
-  curl -fsSL \
+  curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
     "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${ARCH}" \
     -o /usr/local/bin/cloudflared
   chmod 755 /usr/local/bin/cloudflared

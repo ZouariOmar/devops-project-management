@@ -8,7 +8,8 @@
 #
 # .DESCRIPTION
 #   Configures kubectl and Helm for K3s, then deploys Prometheus and Grafana
-#   in the `monitoring` namespace and MySQL in the `database` namespace.
+#   in the `monitoring` namespace, MySQL in the `database` namespace and
+#   SonarQube in the `sonarqube` namespace.
 #   Run it from the repository root.
 #
 # .USAGE
@@ -19,7 +20,8 @@
 #
 # .INPUTS
 #   Environment variables: GRAFANA_ADMIN_PASSWORD, MYSQL_ROOT_PASSWORD,
-#   MYSQL_DATABASE, MYSQL_USER, MYSQL_PASSWORD, MYSQL_PORT.
+#   MYSQL_DATABASE, MYSQL_USER, MYSQL_PASSWORD, MYSQL_PORT,
+#   SONAR_ADMIN_PASSWORD, SONAR_PORT.
 #
 # .OUTPUTS
 #   K8s resources and log messages.
@@ -42,6 +44,9 @@ trap 'msg ERROR "Unexpected error at line $LINENO: $BASH_COMMAND"' ERR
 : "${MYSQL_PASSWORD:?Missing MySQL user password}"
 : "${MYSQL_PORT:?Missing MySQL port password}"
 
+: "${SONAR_ADMIN_PASSWORD:?Missing SonarQube administrator password}"
+: "${SONAR_PORT:?Missing SonarQube port}"
+
 # --- Directories & Files ---
 LIB_DIR=project/script/lib
 CONFIG_DIR=project/config
@@ -51,10 +56,12 @@ K8S_CONFIG_DIR="$CONFIG_DIR"/k8s
 PROMETHEUS_VALUES_FILE="$HELM_VALUE_DIR"/prometheus/values.yml
 GRAFANA_VALUES_FILE="$HELM_VALUE_DIR"/grafana/values.yml
 MYSQL_K8S_FILE="$K8S_CONFIG_DIR"/mysql.yml
+SONAR_K8S_FILE="$K8S_CONFIG_DIR"/sonarqube.yml
 
 # --- K8s & User Configuration ---
 K8S_MONITORING_NAMESPACE=monitoring
 K8S_DATABASE_NAMESPACE=database
+K8S_SONAR_NAMESPACE=sonarqube
 # K8S_GRAFANA_PORT=3000
 
 # -----------------------------------------
@@ -387,6 +394,49 @@ setup_database_space() {
 
 # -----------------------------------------
 # .FUNCTION
+#   setup_sonarqube_space
+# .SYNOPSIS
+#   Deploy SonarQube and set its admin password
+# .USAGE
+#   setup_sonarqube_space
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-12-02
+# -----------------------------------------
+setup_sonarqube_space() {
+  create_namespace "${K8S_SONAR_NAMESPACE}"
+
+  msg INFO "Deploying SonarQube..."
+  # shellcheck disable=SC2016
+  SONAR_PORT="${SONAR_PORT}" envsubst '${SONAR_PORT}' <"${SONAR_K8S_FILE}" |
+    kubectl apply -f -
+
+  kubectl rollout status deployment/sonarqube \
+    --namespace "${K8S_SONAR_NAMESPACE}" \
+    --timeout=10m
+
+  local url="http://127.0.0.1:${SONAR_PORT}"
+  wait_sonarqube "$url"
+
+  if sonar_api "$SONAR_ADMIN_PASSWORD" "$url/api/authentication/validate" |
+    grep -q '"valid":true'; then
+    msg INFO "SonarQube administrator password already set."
+  else
+    msg INFO "Replacing the default SonarQube administrator password..."
+    # stdin carries the login, so the new password uses another descriptor
+    sonar_api admin -X POST "$url/api/users/change_password" \
+      --data-urlencode login=admin \
+      --data-urlencode previousPassword=admin \
+      --data-urlencode password@/dev/fd/3 \
+      3< <(printf '%s' "$SONAR_ADMIN_PASSWORD")
+  fi
+
+  msg SUCCESS "SonarQube available on ${url}"
+}
+
+# -----------------------------------------
+# .FUNCTION
 #   main
 # .SYNOPSIS
 #   Run the full Kubernetes setup
@@ -398,12 +448,13 @@ setup_database_space() {
 #   2026-11-24
 # -----------------------------------------
 main() {
-  check_requirements kubectl helm k3s
+  check_requirements kubectl helm k3s curl envsubst
   check_k8s
 
   setup_helm_repositories
   setup_monitoring_space
   setup_database_space
+  setup_sonarqube_space
 
   msg INFO "Retrieving Kubernetes services..."
   kubectl get services -A
@@ -424,6 +475,7 @@ else
 fi
 load_script "${LIB_DIR}/logger"
 load_script "${LIB_DIR}/requirement"
+load_script "${LIB_DIR}/sonarqube"
 
 # Source: https://patorjk.com/software/taag/#p=display&f=ANSI+Shadow&t=k8s+init&x=none&v=4&h=4&w=80&we=false
 cat <<'BANNER'

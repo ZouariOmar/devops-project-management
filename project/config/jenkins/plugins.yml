@@ -37,6 +37,7 @@ plugins:
   # Credentials
   - artifactId: credentials
   - artifactId: credentials-binding
+  - artifactId: plain-credentials
 
   # Build utilities
   - artifactId: timestamper

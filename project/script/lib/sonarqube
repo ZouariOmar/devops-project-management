@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# ==================================================================================
+# .FILE
+#   sonarqube
+#
+# .SYNOPSIS
+#   SonarQube API helpers
+#
+# .DESCRIPTION
+#   Shared by `k8s/setup` and `lxc/create`. Needs `logger` and curl.
+#
+# .USAGE
+#   . project/script/lib/sonarqube
+#
+# .PARAMETER
+#   N/A
+#
+# .INPUTS
+#   SONAR_ADMIN_PASSWORD.
+#
+# .OUTPUTS
+#   Log messages on stdout/stderr.
+#
+# .NOTES
+#   Version       : 1.0
+#   Author        : @ZouariOmar (zouariomar20@gmail.com)
+#   Created       : 2026-12-02
+#   Changelog     : 140ff51
+# ==================================================================================
+set -Eeuo pipefail
+
+# -----------------------------------------
+# .FUNCTION
+#   sonar_api
+# .SYNOPSIS
+#   Call the API as `admin`
+# .USAGE
+#   sonar_api <password> <curl args...>
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-12-02
+# -----------------------------------------
+sonar_api() {
+  local password="${1//\\/\\\\}"
+  password="${password//\"/\\\"}"
+  shift
+
+  # Sent through stdin so the password never appears in process arguments
+  printf 'user = "admin:%s"\n' "$password" |
+    curl -fsS --max-time 30 -K - "$@"
+}
+
+# -----------------------------------------
+# .FUNCTION
+#   wait_sonarqube
+# .SYNOPSIS
+#   Wait up to 10 minutes for SonarQube to be UP
+# .USAGE
+#   wait_sonarqube <url>
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-12-02
+# -----------------------------------------
+wait_sonarqube() {
+  local url="$1" elapsed=0
+
+  msg INFO "Waiting for SonarQube on ${url}..."
+
+  until curl -fsS --max-time 10 "${url}/api/system/status" 2>/dev/null |
+    grep -q '"status":"UP"'; do
+    if ((elapsed >= 600)); then
+      msg ERROR "SonarQube is not ready on ${url}."
+      return 1
+    fi
+
+    sleep 5
+    ((elapsed += 5))
+  done
+
+  msg SUCCESS "SonarQube is ready."
+}
