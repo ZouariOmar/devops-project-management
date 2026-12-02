@@ -1,10 +1,9 @@
 # envirement.mk - Reusable Envirement Framework for GNU Make
 # CREATED: 2026-10-03 13:01
-# UPDATED: 2026-10-03 13:01
+# UPDATED: 2026-12-01 14:44
 # DEPPEND: settings.mk, logging.mk
 
 # --- Configuration ---
-SRC_DIR   ?= project## Source code directory
 ENV_FILES ?= $(SRC_DIR)/.env## project .env files
 
 # --- Roles ---
@@ -23,7 +22,8 @@ export
 
 ##@ Envirement
 
-.PHONY: env
+.PHONY: env env-bootstrap env-make env-%
+
 env: ## Print every configurable variable (name + description)
 	@$(LOG_INFO) "Listing configurable variables...\n"
 	@awk '\
@@ -39,10 +39,8 @@ env: ## Print every configurable variable (name + description)
 	@$(default_vars)
 	@echo ""
 
-.PHONY: env-bootstrap
 env-bootstrap: $(ENV_FILES)## Create any missing $(SRC_DIR)/**/.env from its .env.example (never overwrites)
 
-.PHONY: env-make
 env-make:  ## Display GNU Make environment variables and their values
 	@$(LOG_INFO) "Listing GNU Make environment variables-values...\n"
 	@printf "  \033[36m%-22s\033[0m %s\n" \
@@ -51,6 +49,5 @@ env-make:  ## Display GNU Make environment variables and their values
 		"OS" "$(OS)"
 	@echo ""
 
-.PHONY: env-%
 env-%:  ## Print one config variable's value
 	@printf "  ${CYAN}%-24s${TEXT_RESET} %s\n" "$*" "$($*)"
