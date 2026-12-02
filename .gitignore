@@ -54,3 +54,8 @@ node_modules
 
 # --- Container Backups (contain secrets) ---
 project/backup/
+
+# --- Documentation & Vercel ---
+.vercel
+docapi/dist/
+docapi/.vitepress/cache/

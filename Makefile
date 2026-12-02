@@ -36,6 +36,7 @@ include res/mk/colors.mk \
 	res/mk/lxc.mk          \
 	res/mk/k8s.mk          \
 	res/mk/versioning.mk   \
+	res/mk/vercel.mk       \
 	res/mk/envirement.mk   \
 	res/mk/fix.mk          \
 	res/mk/help.mk

@@ -63,6 +63,7 @@ automates the path from a commit to a running deployment on a single Linux machi
 | [USAGE.md](res/doc/USAGE.md)               | Services, Make commands, tests and releases.  |
 | [ARCHITECTURE.md](res/doc/ARCHITECTURE.md) | Repository layout, pipeline, deployment, API. |
 | [SUPPORT.md](res/doc/SUPPORT.md)           | Common problems and how to get help.          |
+| [docapi](docapi/README.md)                 | Documentation website and REST API reference. |
 
 ## Quick Start
 

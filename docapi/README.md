@@ -1,22 +1,11 @@
-# docsapi
+# docapi
 
-![Docs](https://img.shields.io/badge/docs-full-blue?style=for-the-badge&logo=readthedocs&logoColor=white)
-![Markdown](https://img.shields.io/badge/markdown-supported-black?style=for-the-badge&logo=markdown&logoColor=white)
-![API](https://img.shields.io/badge/api-reference-success?style=for-the-badge&logo=swagger&logoColor=white)
-
-`docsapi` contains the complete documentation for the auto-loc
-
-## Includes
-
-- API reference
-- Installation guides
-- Usage examples
-- Tutorials
-- Development docs
-- Deployment guides
-
-## Usage
+The documentation website, built with [VitePress](https://vitepress.dev) and deployed to Vercel.
 
 ```bash
-make docs
+make docs-dev      # preview
+make docs          # build to docapi/dist
+make vercel-setup  # first deployment setup
 ```
+
+The installation, usage, architecture and support pages are included from [`res/doc`](../res/doc).
