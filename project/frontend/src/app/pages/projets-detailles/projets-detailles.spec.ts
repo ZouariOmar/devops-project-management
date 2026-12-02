@@ -68,11 +68,13 @@ describe('ProjetsDetaillesComponent', () => {
   it('deletes only after confirmation', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     component.delete(1);
-    http.expectNone('/api/projet-detaille/delete/1');
+    expect(http.match('/api/projet-detaille/delete/1').length).toBe(0);
 
     confirm.mockReturnValue(true);
     component.delete(1);
-    http.expectOne('/api/projet-detaille/delete/1').flush(null);
+    const request = http.expectOne('/api/projet-detaille/delete/1');
+    expect(request.request.method).toBe('DELETE');
+    request.flush(null);
     http.expectOne('/api/projet-detaille/all').flush([]);
   });
 
