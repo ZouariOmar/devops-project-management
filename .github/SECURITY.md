@@ -16,8 +16,8 @@ reproduce it and, if possible, a proof of concept.
 This is a learning project meant for a local machine. Do not run it as a production system.
 
 - The REST API and the web application have **no authentication**.
-- Jenkins is published on the internet through a Cloudflare Quick Tunnel, protected only by its
-  administrator password.
+- Jenkins is published on the internet through a Cloudflare Quick Tunnel or an ngrok tunnel,
+  protected only by its administrator password.
 - The Jenkins container is privileged, in order to run Docker.
 - The SonarQube pod uses a privileged init container and the embedded H2 database.
 - Traffic between services is not encrypted.

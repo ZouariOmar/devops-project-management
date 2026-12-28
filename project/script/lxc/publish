@@ -7,9 +7,10 @@
 #   Publish Jenkins and point the GitHub webhook to it
 #
 # .DESCRIPTION
-#   Starts a Cloudflare Quick Tunnel, then creates or updates the GitHub push
-#   webhook with the new public URL. The URL changes on every start, so this runs
-#   during provisioning and on every container boot.
+#   Starts a Cloudflare Quick Tunnel or an ngrok tunnel, then creates or updates
+#   the GitHub push webhook with the public URL. The URL can change on every
+#   start, so this runs during provisioning and on every container boot.
+#   The tunnel client is installed on first use.
 #   Installed as /usr/local/bin/jenkins-publish. POSIX sh.
 #
 # .USAGE
@@ -19,11 +20,13 @@
 #   N/A
 #
 # .INPUTS
+#   /root/.jenkins-tunnel (provider, ngrok authtoken, ngrok domain). Optional:
+#   without it, cloudflared is used.
 #   /root/.github-webhook (token, then owner/repository). Optional: without
 #   it, only the tunnel is started.
 #
 # .OUTPUTS
-#   The public URL in /var/lib/jenkins/cloudflare-url and the GitHub webhook.
+#   The public URL in /var/lib/jenkins/public-url and the GitHub webhook.
 #
 # .NOTES
 #   Version       : 1.0
@@ -34,13 +37,14 @@
 set -eu
 
 JENKINS_URL="http://127.0.0.1:8080"
-TUNNEL_LOG="/var/log/cloudflared-quick-tunnel.log"
-TUNNEL_PID="/run/cloudflared-quick-tunnel.pid"
-URL_FILE="/var/lib/jenkins/cloudflare-url"
+TUNNEL_CONFIG="/root/.jenkins-tunnel"
+TUNNEL_LOG="/var/log/jenkins-tunnel.log"
+TUNNEL_PID="/run/jenkins-tunnel.pid"
+URL_FILE="/var/lib/jenkins/public-url"
 GITHUB_CONFIG="/root/.github-webhook"
 
 # Matches only the webhooks this script manages
-HOOK_PATTERN='^https://[a-z0-9-]+[.]trycloudflare[.]com/github-webhook/$'
+HOOK_PATTERN='^https://[a-z0-9.-]+[.](trycloudflare[.]com|ngrok-free[.](app|dev)|ngrok[.](app|dev|io))/github-webhook/$'
 
 # -----------------------------------------
 # .FUNCTION
@@ -101,30 +105,122 @@ wait_for_jenkins() {
 
 # -----------------------------------------
 # .FUNCTION
+#   load_tunnel_config
+# .SYNOPSIS
+#   Read the tunnel provider and its settings
+# .DESCRIPTION
+#   The authtoken goes through the environment, never process arguments.
+# .USAGE
+#   load_tunnel_config
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-12-28
+# -----------------------------------------
+load_tunnel_config() {
+  TUNNEL_PROVIDER=cloudflared
+  NGROK_DOMAIN=""
+
+  if [ -s "$TUNNEL_CONFIG" ]; then
+    TUNNEL_PROVIDER=$(sed -n '1p' "$TUNNEL_CONFIG")
+    NGROK_AUTHTOKEN=$(sed -n '2p' "$TUNNEL_CONFIG")
+    NGROK_DOMAIN=$(sed -n '3p' "$TUNNEL_CONFIG")
+    export NGROK_AUTHTOKEN
+  fi
+
+  case "$TUNNEL_PROVIDER" in
+    cloudflared | ngrok) ;;
+    *)
+      echo "ERROR: Unknown tunnel provider: $TUNNEL_PROVIDER"
+      return 1
+      ;;
+  esac
+}
+
+# -----------------------------------------
+# .FUNCTION
+#   install_tunnel_client
+# .SYNOPSIS
+#   Install the client of the provider if it is missing
+# .USAGE
+#   install_tunnel_client
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-12-28
+# -----------------------------------------
+install_tunnel_client() {
+  command -v "$TUNNEL_PROVIDER" >/dev/null 2>&1 && return 0
+
+  echo "Installing $TUNNEL_PROVIDER..."
+
+  if [ "$TUNNEL_PROVIDER" = ngrok ]; then
+    curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
+      https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-amd64.tgz \
+      -o /tmp/ngrok.tgz
+    tar -xzf /tmp/ngrok.tgz -C /usr/local/bin ngrok
+    rm /tmp/ngrok.tgz
+  else
+    curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
+      https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
+      -o /usr/local/bin/cloudflared
+  fi
+
+  chmod 755 "/usr/local/bin/$TUNNEL_PROVIDER"
+}
+
+# -----------------------------------------
+# .FUNCTION
+#   find_public_url
+# .SYNOPSIS
+#   Print the public URL found in the tunnel log
+# .USAGE
+#   find_public_url
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-12-28
+# -----------------------------------------
+find_public_url() {
+  if [ "$TUNNEL_PROVIDER" = ngrok ]; then
+    grep 'msg="started tunnel"' "$TUNNEL_LOG" |
+      grep -Eo 'url=https://[^ ]+' | head -n 1 | cut -d= -f2
+  else
+    grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" |
+      grep -v '//api\.' | head -n 1
+  fi
+}
+
+# -----------------------------------------
+# .FUNCTION
 #   start_tunnel
 # .SYNOPSIS
-#   Start a Cloudflare Quick Tunnel
+#   Start the tunnel of the chosen provider
 # .DESCRIPTION
-#   Replaces a tunnel that is already running. Sets PUBLIC_URL and saves it.
+#   Replaces a tunnel that is already running, from either provider.
+#   Sets PUBLIC_URL and saves it.
 # .USAGE
 #   start_tunnel
 # .AUTHOR
 #   @ZouariOmar (zouariomar20@gmail.com)
 # .CREATED
-#   2026-11-25
+#   2026-12-28
 # -----------------------------------------
 start_tunnel() {
-  echo "Starting Cloudflare Quick Tunnel..."
+  echo "Starting $TUNNEL_PROVIDER tunnel..."
 
-  if [ -f "$TUNNEL_PID" ]; then
-    kill "$(cat "$TUNNEL_PID")" 2>/dev/null || true
+  if pkill -f 'cloudflared tunnel|ngrok http'; then
+    sleep 3
   fi
 
-  nohup cloudflared tunnel \
-    --no-autoupdate \
-    --url "$JENKINS_URL" \
-    --protocol http2 \
-    >"$TUNNEL_LOG" 2>&1 &
+  if [ "$TUNNEL_PROVIDER" = ngrok ]; then
+    set -- ngrok http "$JENKINS_URL" --log=stdout --log-format=logfmt
+    [ -z "$NGROK_DOMAIN" ] || set -- "$@" "--url=https://$NGROK_DOMAIN"
+  else
+    set -- cloudflared tunnel --no-autoupdate --url "$JENKINS_URL" --protocol http2
+  fi
+
+  nohup "$@" >"$TUNNEL_LOG" 2>&1 &
 
   echo $! >"$TUNNEL_PID"
 
@@ -133,10 +229,7 @@ start_tunnel() {
   # Wait up to 120 seconds
   i=0
   while [ "$i" -lt 60 ]; do
-    PUBLIC_URL=$(
-      grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" |
-        grep -v '//api\.' | head -n 1
-    ) || true
+    PUBLIC_URL=$(find_public_url) || true
 
     [ -z "$PUBLIC_URL" ] || break
 
@@ -170,7 +263,7 @@ start_tunnel() {
 # -----------------------------------------
 list_webhooks() {
   gh api --paginate "repos/$REPOSITORY/hooks" \
-    --jq ".[] | select(.config.url // \"\" | test(\"$HOOK_PATTERN\")) | .id"
+    --jq ".[] | select(.config.url == \"$PUBLIC_URL/github-webhook/\" or (.config.url // \"\" | test(\"$HOOK_PATTERN\"))) | .id"
 }
 
 # -----------------------------------------
@@ -312,10 +405,12 @@ verify_webhook() {
 #   2026-11-25
 # -----------------------------------------
 main() {
+  load_tunnel_config
+  install_tunnel_client
   wait_for_jenkins
 
   if ! retry start_tunnel; then
-    echo "ERROR: Failed to obtain a Cloudflare Quick Tunnel URL."
+    echo "ERROR: Failed to obtain a $TUNNEL_PROVIDER URL. See $TUNNEL_LOG."
     exit 1
   fi
 

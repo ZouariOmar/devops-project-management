@@ -16,6 +16,7 @@ LXC_SERVICE_TARGETS := \
 	lxc-disable
 LXC_TARGETS := \
 	lxc-init   \
+	lxc-tunnel \
 	lxc-status \
 	lxc-shell  \
 	lxc-logs   \
@@ -40,13 +41,16 @@ lxd-start:
 	fi
 
 lxc-start lxc-restart lxc-enable lxc-disable: lxd-start
-lxc-init lxc-shell lxc-logs lxc-export lxc-clean: lxd-start
+lxc-init lxc-tunnel lxc-shell lxc-logs lxc-export lxc-clean: lxd-start
 
 # --- Container Setup ---
 
 lxc-init: ## Create and provision the container
 	@$(LOG_INFO) "Initializing $(CONTAINER)..."
 	$(LXC_DIR)/create
+
+lxc-tunnel: ## Apply TUNNEL_PROVIDER and republish Jenkins
+	$(LXC_DIR)/create --publish
 
 # --- Container Service ---
 

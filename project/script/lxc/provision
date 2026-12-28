@@ -197,31 +197,6 @@ install_jenkins_plugins() {
 
 # -----------------------------------------
 # .FUNCTION
-#   install_cloudflared
-# .SYNOPSIS
-#   Install the Cloudflare Tunnel client
-# .USAGE
-#   install_cloudflared
-# .AUTHOR
-#   @ZouariOmar (zouariomar20@gmail.com)
-# .CREATED
-#   2026-11-24
-# -----------------------------------------
-install_cloudflared() {
-  echo "Installing Cloudflare Tunnel..."
-  ARCH=amd64
-
-  curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
-    "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${ARCH}" \
-    -o /usr/local/bin/cloudflared
-  chmod 755 /usr/local/bin/cloudflared
-  cloudflared --version
-
-  echo "Cloudflare Tunnel installed successfully."
-}
-
-# -----------------------------------------
-# .FUNCTION
 #   start_docker
 # .SYNOPSIS
 #   Enable Docker and let Jenkins use it
@@ -356,7 +331,6 @@ main() {
   create_linux_user
   prepare_jenkins
   install_jenkins_plugins
-  install_cloudflared
   start_docker
   start_jenkins
   wait_for_jenkins

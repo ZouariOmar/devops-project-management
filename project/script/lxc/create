@@ -88,6 +88,10 @@ JENKINS_PLUGIN_LIST="$CONFIG_DIR/jenkins/plugins.yml"
 K8S_DATABASE_NAMESPACE=database
 
 # --- GitHub Webhook (skipped without a token) ---
+: "${TUNNEL_PROVIDER:=cloudflared}"
+: "${NGROK_AUTHTOKEN:=}"
+: "${NGROK_DOMAIN:=}"
+TUNNEL_CONFIG=/root/.jenkins-tunnel
 : "${GITHUB_TOKEN:=}"
 : "${GITHUB_REPOSITORY:=ZouariOmar/devops-project-management}"
 GITHUB_CONFIG=/root/.github-webhook
@@ -208,6 +212,36 @@ create_sonar_token() {
   fi
 
   msg SUCCESS "SonarQube token created."
+}
+
+# -----------------------------------------
+# .FUNCTION
+#   check_tunnel_settings
+# .SYNOPSIS
+#   Check the tunnel provider settings
+# .DESCRIPTION
+#   Fails before the container is touched.
+# .USAGE
+#   check_tunnel_settings
+# .AUTHOR
+#   @ZouariOmar (zouariomar20@gmail.com)
+# .CREATED
+#   2026-12-28
+# -----------------------------------------
+check_tunnel_settings() {
+  case "$TUNNEL_PROVIDER" in
+    cloudflared) ;;
+    ngrok)
+      if [[ -z "$NGROK_AUTHTOKEN" ]]; then
+        msg ERROR "TUNNEL_PROVIDER=ngrok needs NGROK_AUTHTOKEN."
+        return 1
+      fi
+      ;;
+    *)
+      msg ERROR "TUNNEL_PROVIDER must be 'cloudflared' or 'ngrok', not '${TUNNEL_PROVIDER}'."
+      return 1
+      ;;
+  esac
 }
 
 # -----------------------------------------
@@ -426,7 +460,7 @@ prepare_jenkins() {
 # .FUNCTION
 #   prepare_publish
 # .SYNOPSIS
-#   Push the publishing script and GitHub settings
+#   Push the publishing script, tunnel and GitHub settings
 # .USAGE
 #   prepare_publish
 # .AUTHOR
@@ -439,6 +473,11 @@ prepare_publish() {
   sudo lxc file push --mode=0755 \
     "$LXC_PUBLISH_SCRIPT" \
     "$CONTAINER/usr/local/bin/jenkins-publish"
+
+  msg INFO "Pushing the ${TUNNEL_PROVIDER} tunnel settings..."
+  printf '%s\n%s\n%s\n' "$TUNNEL_PROVIDER" "$NGROK_AUTHTOKEN" "$NGROK_DOMAIN" |
+    sudo lxc exec "$CONTAINER" -- \
+      /bin/sh -c "umask 077 && cat >$TUNNEL_CONFIG"
 
   if [[ -n "$GITHUB_TOKEN" ]]; then
     msg INFO "Pushing the GitHub webhook settings..."
@@ -519,6 +558,17 @@ verify_mysql() {
 #   2026-11-24
 # -----------------------------------------
 main() {
+  check_tunnel_settings
+
+  # Republish an existing container without recreating it
+  if [[ "${1:-}" == --publish ]]; then
+    check_requirements lxd lxc curl
+    check_github_token
+    prepare_publish
+    sudo lxc exec "$CONTAINER" -- /usr/local/bin/jenkins-publish
+    return
+  fi
+
   check_requirements lxd lxc ufw k3s ip curl
   check_github_token
 
@@ -563,4 +613,4 @@ cat <<'BANNER'
 ╚══════╝ ╚═════╝    ╚═╝╚═╝  ╚═══╝╚═╝   ╚═╝
 BANNER
 
-main
+main "$@"

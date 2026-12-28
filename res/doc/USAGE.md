@@ -10,11 +10,20 @@
 | Jenkins     | `http://<container-ip>:8080`  | `zouari` / `JENKINS_ADMIN_PASSWORD`  |
 
 Ports follow `project/.env`, except Grafana's, set in its Helm values. Find the container IP with
-`make lxc-status`. The public Jenkins URL changes on every start:
+`make lxc-status`. The public Jenkins URL can change on every start:
 
 ```bash
-sudo lxc exec devops-project-management -- cat /var/lib/jenkins/cloudflare-url
+sudo lxc exec devops-project-management -- cat /var/lib/jenkins/public-url
 ```
+
+## Public Tunnel
+
+Set `TUNNEL_PROVIDER` in `project/.env`, then run `make lxc-tunnel`.
+
+| Provider      | Needs                                          | Public URL                              |
+| ------------- | ---------------------------------------------- | --------------------------------------- |
+| `cloudflared` | nothing (default)                              | random `trycloudflare.com` subdomain    |
+| `ngrok`       | `NGROK_AUTHTOKEN`, from a free ngrok account   | assigned by ngrok, or `NGROK_DOMAIN`    |
 
 ## Makefile Commands
 
@@ -27,6 +36,7 @@ sudo lxc exec devops-project-management -- cat /var/lib/jenkins/cloudflare-url
 | `make status`     | Show the cluster and container state            |
 | `make clean`      | Delete the container and the project namespaces |
 | `make k8s-deploy` | Deploy the latest images                        |
+| `make lxc-tunnel` | Apply the tunnel settings and republish Jenkins |
 | `make lxc-logs`   | Show the Jenkins publishing log                 |
 | `make lxc-shell`  | Open a shell in the Jenkins container           |
 

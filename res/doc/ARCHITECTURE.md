@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
     Dev[git push] --> GH[GitHub]
-    GH -- webhook via Cloudflare Tunnel --> J[Jenkins - LXC container]
+    GH -- webhook via Cloudflare Tunnel or ngrok --> J[Jenkins - LXC container]
     J -- tests --> DB[(MySQL - K3s)]
     J -- analysis --> S[SonarQube - K3s]
     J -- images --> DH[Docker Hub]
